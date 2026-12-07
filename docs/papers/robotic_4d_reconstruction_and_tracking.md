@@ -1,8 +1,8 @@
 # 机器人场景（机械臂与人形机器人）下的 4D 重建与点跟踪研究综述
 
-> **检索截止：2026-11-27**  
-> 本文聚焦 **2024–2026 年**在**机械臂（单臂/双臂/多指灵巧手）**与**人形机器人（全身移动操作 Loco-manipulation / 第一视角 Egocentric）**场景下的 4D 重建与 2D/3D 点跟踪相关工作。  
-> **与仓库内其他笔记的关系：** 通用视觉领域的流式长序列 4D 重建与教师模型见 [streaming_4d_tracking_research_2026.md](streaming_4d_tracking_research_2026.md) 与 [reconstruction_tracking_2026_2026-11-23.md](reconstruction_tracking_2026_2026-11-23.md)；从通用点轨迹到视频生成/世界模型的脉络见 [point_tracking_world_models_embodied_ai.md](point_tracking_world_models_embodied_ai.md)。本文专门从**机器人本体约束、感知视角、物理交互与闭环控制**出发，梳理这一交叉方向的研究现状、技术路线与开放问题。
+> **检索截止：2026-12-07**  
+> 本文聚焦 **2024–2026 年**在**机械臂（单臂/双臂/多指灵巧手）**与**人形机器人（全身移动操作 Loco-manipulation / 第一视角 Egocentric）**场景下的 4D 重建与 2D/3D 点跟踪相关工作，并专门针对**“头部/第三人称全局相机 + 腕部末端移动相机（Head/Exo + Moving Wrist）”**这一主流硬件配置整理了最接近的相关工作对标与数据集真值盘点（见第六、七节）。  
+> **与仓库内其他笔记的关系：** 通用视觉领域的流式长序列 4D 重建与教师模型见 [streaming_4d_tracking_research_2026.md](streaming_4d_tracking_research_2026.md) 与 [reconstruction_tracking_2026_2026-11-23.md](reconstruction_tracking_2026_2026-11-23.md)；ARROW 注意力与免训练流式加速分析见 [arrow_training_free_efficiency_attention_survey.md](arrow_training_free_efficiency_attention_survey.md)；从通用点轨迹到视频生成/世界模型的脉络见 [point_tracking_world_models_embodied_ai.md](point_tracking_world_models_embodied_ai.md)。本文专门从**机器人本体约束、感知视角、物理交互与闭环控制**出发，梳理这一交叉方向的研究现状、技术路线与开放问题。
 
 ---
 
@@ -127,28 +127,117 @@
 
 ---
 
-## 六、相关数据集与评测基准速览
+## 六、专题深挖：“头部/第三人称 + 腕部相机”多视角 4D 重建与跟踪对标
 
-> 关于真实与仿真机械臂数据集的底层文件格式、标定坑点及重放细节，详见仓库内的专题核查：[streaming_4d_tracking_research_2026.md §19（机械臂数据专题）](streaming_4d_tracking_research_2026.md)。下表整合**机械臂操作**与**第一视角/灵巧手/人形移动操作**中最核心的数据与评测基准：
+当前双臂操作台（ALOHA、DROID）与带手臂人形机器人（Unitree G1、AgiBot G1/G2、Galaxea R1、BEHAVIOR R1）普遍标配 **“1 路头部/第三人称全局相机（Head/Exo）+ 1~2 路手臂末端腕部相机（Moving Wrist）”**。两类视角具有天然的物理互补性与非对称性：
 
-| 类别 | 数据集 / 基准 | 视角与核心模态 | 提供的几何 / 跟踪监督 | 适用评估任务与注意事项 |
-|---|---|---|---|---|
-| **真实机械臂 + 衍生 3D 轨迹** | **[DROID](https://droid-dataset.github.io/)** + **[PointWorld-DROID](https://huggingface.co/datasets/nvidia/PointWorld-DROID)** / **[TAPVid-MV](https://tapvidmv.github.io/)** | 双外部双目 + 腕部双目相机，7.6 万条真实 Franka 演示 | 原始含关节/末端与标定；`PointWorld-DROID` 增补约 40 万个 1s 片段的 3D 点流伪标签；`TAPVid-MV` 构建背景与连杆多视角 3D 点基准 | 真实桌面泛化、腕部与外部视角融合；**注意区分模型伪标签与真实传感器真值** |
-| **真实多视角接触操作** | **[RH20T](https://rh20t.github.io/)** / **[RoboTAP](https://robotap.github.io/)** | `RH20T` 含腕部 + 8–10 路标定 RGB-D 及力/关节；`RoboTAP` 含真实操作视频 | `RH20T` 提供高精度时间对齐 RGB-D 与运动学；`RoboTAP` 提供**人工标注的 2D 物体点轨迹与可见性** | 接触遮挡下的几何误差分析（RH20T）与操作视频 2D 持久点跟踪评测（RoboTAP） |
-| **真实双臂工业/家用规模** | **[AgiBot World 2026](https://huggingface.co/datasets/agibot-world/AgiBotWorld2026)** | 轮式双臂人形（G2）头部 + 左右腕部相机 | 关节/末端状态、部分任务含头部深度、原子技能与 2D 检测框 | 大规模双臂协同与长程失败恢复；原始不包含稠密 3D 物体点身份真值 |
-| **第一视角精确手–物 3D 跟踪** | **[HOT3D](https://arxiv.org/abs/2411.19167)**（CVPR 2025） | Aria 智能眼镜 + Quest 3 多视角第一人称序列（833 分钟） | **光学动捕级 3D 手部姿态 + 33 种刚体精确 6D 位姿真值** + 眼动与点云 | 评测第一视角手–物交互遮挡下的 3D 跟踪精度（可由刚体位姿精确导出表面任意点 3D 轨迹真值） |
-| **大规模第一视角灵巧操作** | **[EgoDex](https://arxiv.org/abs/2505.11709)**（2025） | Apple Vision Pro 第一视角 30 FPS 视频（**829 小时**，194 项日常精细任务） | 原生同步的头部、上肢及双手的 **68 关节稠密 3D 骨骼轨迹**（含系鞋带、叠衣服等柔性交互） | 灵巧手/人形上肢第一视角轨迹预测预训练；提供手部精确 3D 真值，但被操作物体需结合视觉跟踪提取 |
-| **仿真双臂与分钟级移动操作** | **[BEHAVIOR 2026](https://behavior.stanford.edu/challenge/dataset.html)** / **[RoboTwin 2.0](https://arxiv.org/abs/2506.18088)** | 头部 + 双腕部 RGB-D；`BEHAVIOR` 平均时长约 **5.9 分钟**（2 万条移动双臂演示） | 仿真状态重放可导出**绝对无漂移的相机、连杆及刚体/铰接物体完整三维真值** | 检验双臂频繁互遮挡（RoboTwin 2.0）以及分钟级大范围移动操作下的累积尺度/点身份漂移（BEHAVIOR） |
+- **头部 / 第三人称全局视角（Peripheral Context）**：视野宽、全局空间坐标稳定，适合场景布局与粗定位；但在操作高潮期极易被**机器人自身伸出的手臂/夹爪遮挡（Self-Occlusion）**，且对远处毫米级接触区域的空间分辨率不足。
+- **腕部末端移动视角（Foveal Close-up）**：随末端主动贴近任务物体（5–15 cm），避开外部手臂遮挡并提供超高局部几何细节（且在此近距离内，消费级 RGB-D 深度相机常进入 **Min-Z 最小深度盲区**失效，而普通 RGB 依然清晰）；但视野极窄、随机械臂剧烈运动导致**5–10 倍极端尺度跳变**、频繁进出视野（Out-of-View），且贴近物体时画面缺乏静态背景纹理，纯视觉位姿/尺度估计极易崩溃。
+
+截至 2026 年 12 月，**尚无单一工作同时打通“Head+Wrist 异构移动视角 + 动态被操作物体 4D 重建 + 持久 3D 物质点跟踪 + 容忍运动学外参误差的在线因果流式推理”**，但围绕其五个相邻切面已涌现出一批设定高度接近的代表工作：
+
+### 6.1 设定最接近的五类相关工作
+
+#### 1. 相机设定一致（全局 + 腕部），但只做“静态标定或逐帧 3D 点云”（缺动态点跟踪）
+
+- **[AnchorHEC: Targetless Hand-Eye Calibration of Wrist and Fixed Cameras](https://arxiv.org/abs/2611.02884)**（Hwang 等，KAIST，2026-11）：**硬件设定与几何对齐最接近**。专门针对“固定全局相机 + 腕部相机”组合，利用 3D 基础模型对两类异构视角做共享场景重建，并引入**正向运动学（FK）约束的 Bundle Adjustment** 消除通用重建在腕部视角下的尺度与位姿漂移，实现无标定板联合手眼标定。**边界**：仅面向操作前的静态场景与离线标定，不处理动态物体 4D 重建、接触遮挡或点跟踪。
+- **[RoST3R](https://rost3r.github.io/)**（2025–2026）与 **[Robo3R](https://arxiv.org/abs/2602.10101)**（RSS 2026）：结合 RGB 流与机器人关节状态 $q_t$ 恢复绝对米制尺度点云并在线精化外参。**边界**：输出为逐帧 3D 点云，无跨帧、跨视角的持久 3D 物质点身份跟踪，也未设计远近景极端尺度差下的特征接力。
+- **[Calib3R](https://arxiv.org/abs/2509.08813)**（2025-09）、**[OmniCalib](https://arxiv.org/abs/2609.19582)**（2026-09，人形头部+腕部自标定）与 **[SyncHeC](https://arxiv.org/abs/2611.02999)**（2026-11，Eye-to-Hand + Eye-in-Hand 空间外参与时间延迟 $\Delta t$ 联合优化）：共同证实了串联多关节人形/机械臂中存在 **1–4 cm 动态外参偏差与 20–50 ms 相机异步**，直接用原始 FK 硬拼多视角点云会产生严重“双层重影（Ghosting）”。
+
+#### 2. 相机设定一致（全局 + 腕部），做“动态物体跟踪”，但局限于单刚体滤波或 RGB-D 高斯簇
+
+- **[Correlation-Aware Dual-View Pose and Velocity Estimation for Dynamic Robotic Manipulation](https://arxiv.org/abs/2510.05536)**（Zarei 等，2025-10）：明确融合 **Eye-to-Hand（全局固定）+ Eye-in-Hand（腕部移动）** 双视角，在矩阵李群 $SE(3)$ 上设计相关性感知的分布式自适应 EKF，应对单视角遮挡丢失。**边界**：传统滤波状态估计，仅支持已知单一刚体的 6D 位姿与速度，无三维表面重建，不支持未知物体、铰接件或柔性体点跟踪。
+- **[POGS: Persistent Object Gaussian Splat](https://arxiv.org/abs/2503.05189)**（UC Berkeley，2025）与 **[ManiGaussian](https://arxiv.org/abs/2403.08321) / [ManiGaussian++](https://arxiv.org/abs/2506.19842)**：结合外部与腕部 RGB-D 维护动态高斯。**边界**：`POGS` 依赖深度输入且按刚体高斯簇跟踪；`ManiGaussian` 系列侧重未来帧渲染监督策略，不输出抗遮挡的精确 3D 表面点轨迹。
+
+#### 3. 相机设定一致（Anchor 全局 + Wrist 腕部），含 4D 建模，但目标是“生成/脑补手腕视频”
+
+- **[WristWorld: Generating Wrist-Views via 4D World Models for Robotic Manipulation](https://arxiv.org/abs/2510.07313)**（Qian 等，ICLR 2026）：第一阶段扩展视觉几何基础模型并设计 *Spatial Projection Consistency Loss*，跨第三人称 Anchor 视角与腕部视角估计一致位姿与 4D 点云；第二阶段用视频生成模型从第三人称视角合成腕部视频。**核心差异**：它是“单视角输入 $\to$ 靠生成模型猜手腕画面”（第三人称被挡时只能靠幻觉），而非同时输入真实 Head + Wrist 视频流利用物理互补观测消除盲区。
+- **[PAIWorld](https://arxiv.org/abs/2606.18375)**（2026-06，支持 ego/eye-to-hand/wrist 多视角 3D 一致世界模型，引入 *Geometry-Aware Cross-View Attention* 抑制跨视角物体漂移）、**[WARPED](https://arxiv.org/abs/2604.10809)**（2026-04）、**[Ego2Wrist](https://arxiv.org/abs/2611.29850)**（2026-11）：均聚焦跨视角视频合成或人类第一视角到机器人腕部视角的数据转换，并非在线真实 4D 感知跟踪器。
+
+#### 4. 任务输出一致（多视角 4D 重建 / 3D 点跟踪），但未适配“机器人异构铰接相机系统”
+
+- **[TAPVid-MV（含 `DROID50` 子集）](https://arxiv.org/abs/2609.01899)**（2026-09）：**评测设定最直接的先例**，专门纳入了“2 路外部相机 + 1 路移动腕部相机”的 `DROID50` 子集评测世界系 3D 点跟踪。**留白**：① 仅提供 Benchmark 与拼接基线；② 其 `DROID50` 真值**只覆盖静态背景与 URDF 机械臂连杆表面，缺失被操作动态物体的 3D 轨迹真值**。
+- **[ARROW](https://arxiv.org/abs/2610.01314)**（Fradlin 等，RWTH Aachen，2026-10；[项目页](https://ifradlin.github.io/arrow/)）与 **[π⁴](https://arxiv.org/abs/2611.23144)**（2026-11）：属于**查询式无序多观测联合 4D 重建与跟踪基础模型**（谱系承接 `D4RT` / `4RC`）。其中 **ARROW** 尤为关键——它基于 DA3 初始化多视图编码器，去掉显式时序编码，为每个观测提取内容派生的 `ID Token`，并用 **`(src, tgt, ref)`** 三元组独立解码（在 `src` 选像素，查 `tgt` 时刻三维位置，输出在 `ref` 参考坐标系下），在 RGB-only 版 `MVTracker` 上超越了专用多视角跟踪器。
+  - **为什么 ARROW 既是头号 Baseline 又是理想改造底座**：其解码器各 Query 彼此独立（无 Query 间 Self-Attention，详见 [arrow_training_free_efficiency_attention_survey.md](arrow_training_free_efficiency_attention_survey.md)），天然适合**只对任务相关物体采样稀疏查询点**，且原生兼容 Head 与 Wrist 帧率不同步的异步流。
+  - **原版 ARROW 在机器人 Head+Wrist 场景下的四大短板**：① **纯靠视觉猜跨视角关系**：Wrist 逼近到 5–8 cm 特写时与 Head 几乎无共视背景纹理，缺乏机器人运动学链 $T(q_t)$ 耦合会导致跨视角尺度/位姿失锁；② **固定单一 `src` 锚点脆弱**：远景模糊 `src` 跨 10 倍尺度去查微距 `tgt` 易漂移，缺乏远近景多尺度动态锚点接力；③ **全帧双向联合编码 $O((M\cdot F\cdot T)^2)$**：非因果且 3 路相机下编码注意力开销暴涨 $M^2=9$ 倍，无法直接流式闭环；④ **缺乏 URDF 本体自遮挡感知**，接触边界易发生物体点向机械臂粘连。
+- **[MVTracker](https://arxiv.org/abs/2508.21060)**（ICCV 2025）、**[MV-TAP](https://arxiv.org/abs/2512.02006)**（2025-12）、**[Tracktail](https://arxiv.org/abs/2611.26779)**（2026-11）：专用多视角 3D 点跟踪器（`Tracktail` 免深度），但均强依赖**精确已知相机标定**与尺度相近的环视重叠视野。
+- **[Rig3R](https://arxiv.org/abs/2506.02265)**（NeurIPS 2025）与 **[Any4D](https://arxiv.org/abs/2512.10935)**（2025-12）：`Rig3R` 引入多相机架（Camera Rig）先验，但针对车载**刚体固定外参**，而双臂/人形机器人是相对位姿时刻剧烈变化的**时变铰接相机架（Articulated Time-Varying Rig）**。
+
+#### 5. “全局粗视野 vs. 局部中央凹聚焦”的机器人感知争议（Motivation 直接支撑）
+
+- **[Assessing the Marginal Utility of Exocentric Head Views in UMI-Style Large-FoV Wrist-Camera Manipulation](https://arxiv.org/abs/2610.14075)**（2026-10）、**[FoveaVLA](https://arxiv.org/abs/2610.20064)**（Stanford，2026-10）、**[ROI-Driven Foveated Attention](https://arxiv.org/abs/2603.20668)**（2026-03）、**[Look Closer](https://arxiv.org/abs/2201.07779)**（RA-L 2022）：`2610.14075` 实证指出简单拼接头部与腕部 2D 特征收益甚微甚至因背景干扰掉点；`FoveaVLA` 尝试从外部高清相机动态裁剪“中央凹（Foveation）”替代物理腕部相机，但这无法穿透机器人手臂自身的物理遮挡——强力佐证了**在 4D 空间将真实 Head（全局周边视觉）与真实 Wrist（无遮挡中央凹微距视觉）做几何对齐与任务点接力**的必要性。
+
+### 6.2 最接近工作核心能力对标矩阵
+
+| 代表工作 | Head/Exo + 移动 Wrist 异构设定 | 容忍运动学外参误差 & 近景无背景 | 动态被操作物体（含形变/接触遮挡） | 联合 3D 重建 + 持久 3D 点跟踪 | 在线因果流式 & 任务聚焦效率 |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **AnchorHEC** (2026-11) | ✅ | ✅ (FK 约束 BA) | ❌ (仅静态标定) | ❌ | ❌ (离线) |
+| **RoST3R / Robo3R** (2026) | ⚠️ (支持机器人视角) | ✅ (结合关节状态) | ⚠️ (逐帧动态点云) | ❌ (无持久点身份) | ✅ |
+| **Dual-View EKF** (`2510.05536`) | ✅ | ❌ (需精确标定) | ⚠️ (仅已知单刚体 6D) | ❌ (无表面重建/点流) | ✅ |
+| **WristWorld** (ICLR 2026) | ✅ (Anchor $\to$ Wrist) | ⚠️ (学习投影一致性) | ⚠️ (靠扩散模型脑补生成) | ❌ (目标为视频合成) | ❌ |
+| **MVTracker / Tracktail** (25–26) | ❌ (对称环视相机架) | ❌ (强依赖精确外参) | ✅ | ⚠️ (仅跟踪，不修几何) | ❌ (多为离线全序列) |
+| **ARROW / π⁴** (2026-10/11) | ⚠️ (任意无序视角接口) | ❌ (微距无共视易失锁) | ✅ | ✅ | ❌ (全帧双向 $O(M^2F^2)$) |
+| **TAPVid-MV (`DROID50`)** (26-09) | ✅ (评测数据集子集) | ❌ (仅评测基准) | ❌ (真值缺被操作物体) | ✅ (评测协议) | — |
+| **Head+Wrist 任务相关 4D 潜在方向** | **✅** | **✅ (视觉–运动学双向互救)** | **✅ (本体自遮挡显式剥离)** | **✅ (跨 10x 尺度点身份接力)** | **✅ (周边–中央凹稀疏查询)** |
 
 ---
 
-## 七、当前核心技术瓶颈与潜在切入点（2026 视角）
+## 七、“头部/第三人称 + 腕部相机”数据集与真值标注全盘点
+
+> 关于部分单臂数据集的底层文件包结构与标定补丁细节，可一并参考 [streaming_4d_tracking_research_2026.md §19](streaming_4d_tracking_research_2026.md)。本节专门围绕 **“头部/第三人称 + 腕部相机”** 盘点真实与合成数据集的**真值标注家底**。
+
+### 7.1 真值现状核心判断
+
+1. **真实世界数据集不缺多视角视频，但严缺“被操作物体 3D 点真值”**：绝大多数十万~百万级真实机器人数据集都有同步的 `Head + Wrist RGB`、`关节角 qpos` 和 `粗略标定内外参`，部分有硬件深度；但 **95% 没有被操作物体的 6D 位姿或稠密 3D 表面点轨迹真值**。真实域定量评测需依赖少数**动捕标注集**（`HRDexDB`）、**背景/连杆半真值集**（`TAPVid-MV DROID50`）或 **2D 人工点标注集**（`RoboTAP`）。
+2. **合成/仿真数据集是构建 100% 精确跨视角 4D 真值的主力**：仿真器原生提供零误差时变相机位姿、无盲区深度、逐像素实例分割 Mask 以及所有刚体/铰接体（甚至柔性粒子）的三维状态。虽然默认下载包较少直接附带现成 `.npy` 点轨迹文件，但通过**“物体 Mesh 局部顶点 $\times$ 逐帧世界位姿变换 + Z-buffer/光线投射可见性判定”**即可精确导出包含夹爪完全遮挡期间的任意稠密 3D 物质点真值，还支持人为注入 `1–3 cm / 2–5°` 运动学外参噪声做受控消融。
+
+### 7.2 真实世界（Real-World）数据集与真值明细
+
+#### A. 真实人形 / 双臂移动操作大规模数据集（适合真实域训练、自监督对齐与泛化验证）
+
+| 数据集 | 本体形态与相机配置 | 已提供的真值 / 标注 | 缺失的真值与使用注意 |
+|---|---|---|---|
+| **[AgiBot World / 2026](https://huggingface.co/datasets/agibot-world/AgiBotWorld2026)** | 轮式双臂人形（G1/G2）：**1 路头部相机 + 左/右 2 路腕部相机**（百万级真实轨迹） | 全身关节状态 $q_t$、末端位姿、相机标定参数、部分任务含 `head_depth`、原子技能分段与 **2D 物体框** | **无物体 6D 位姿与 3D 点轨迹真值**；2D 框为关键帧/区间级，非连续表面点对应 |
+| **[Galaxea Open-World](https://galeria-dataset.github.io/)** (2025–2026) | 移动双臂（Galaxea R1，约 10 万条轨迹）：**头部双目 RGB + 左/右腕部 RGB（部分含 RealSense 深度）** | 全身关节角/速度、末端 6D 位姿、**IMU 数据**、相机标定、双语子任务标注（LeRobot 格式） | **无被操作物体 3D/6D 真值**；含底盘移动与躯干俯仰，适合测试头部晃动下的跨视角稳定性 |
+| **[RoboMIND / 2.0](https://x-humanoid-robomind.github.io/)** | 多本体（含**天工人形**、AgileX 双臂 ALOHA、Franka、UR）：标准化 **Head/Front + Wrist RGB-D** | 深度图、关节/末端轨迹、相机标定、失败案例因果标注，部分场景提供**数字孪生对齐资产** | **无逐帧真实物体 3D 点轨迹真值** |
+| **Unitree G1 / H1 官方集** (`unitreerobotics` on HF) | 足式/固定人形（G1 配三指灵巧手 Dex3 或夹爪）：**`head_camera` + `left/right_wrist_cam`** | RGB 视频流、全身关节 + 灵巧手指关节角、IMU（标准 LeRobot 格式） | 多为纯 RGB + 本体状态，**无深度真值与物体三维标注**，适合真机定性泛化测试 |
+
+#### B. 带“点轨迹 / 6D 动捕 / 多视角几何”真值的真实数据集（适合真实域定量评测）
+
+| 数据集 / 基准 | 视角配置 | 真值类型与精度等级（★ 评测边界） | 最适合评估什么 |
+|---|---|---|---|
+| **[HRDexDB](https://arxiv.org/abs/2604.14944)** (2026-04) | 多路外部相机 + **第一视角 / 腕部相机**（人手与多种机械手操作 100+ 物体） | **【光学动捕硬真值】** 时空同步的机械手状态 + **被操作刚体精确 6D 位姿真值** + 高分辨率触觉 | **真实场景 3D 跟踪定量首选**：已知物体 Mesh + 动捕 6D 位姿，可直接反算手指重度遮挡期间物体表面任意点的真实 3D 轨迹 |
+| **[Hoi!](https://arxiv.org/abs/2506.03095)** (2025) | Head（Project Aria）+ **腕部双目（ZED Mini）** + **2 路静态第三人称（iPhone RGB-LiDAR）** | 交互前后**高精度 3D 激光扫描场景网格**、多路深度、Aria SLAM 位姿、力/触觉标注 | 真实**铰接物体**（抽屉/柜门）跨 Head–Wrist 视角的几何重建精度与部件运动恢复 |
+| **[DROID](https://droid-dataset.github.io/)** + **[TAPVid-MV (`DROID50`)](https://arxiv.org/abs/2609.01899)** (2026-09) | **2 路外部 ZED 2 双目 + 1 路腕部 ZED Mini 双目**（Franka 机械臂，7.6 万条演示） | **【半真值：缺被操作物体】** `DROID50`（50 段 3 视角）由双目深度提供静态背景 3D 轨迹，由 URDF+FK 提供机械臂连杆 3D 轨迹并经人工核验 | 跨外部与移动腕部视角的**背景对齐 & 机械臂表面跟踪**；注意**不含被抓动态物体的 3D 点真值**，且原始外参存在漂移 |
+| **[PointWorld-DROID](https://huggingface.co/datasets/nvidia/PointWorld-DROID)** (CVPR 2026) | 同 DROID（约 40 万个 1 秒片段） | **【模型伪标签】** 由 `FoundationStereo + VGGT + CoTracker3` 生成的深度、相机位姿与 **3D Point Flow** | 适合作为**训练/微调期的跨视角伪监督**；不可作为宣称超越视觉教师的独立测试真值 |
+| **[RH20T](https://rh20t.github.io/)** & **[RoboTAP](https://robotap.github.io/)** | `RH20T`：1–2 路腕部 + 8–10 路全局 RGB-D；`RoboTAP`：外部或腕部真实操作视频 | `RH20T`：时间同步多视角 RGB-D、关节/力矩与标定；`RoboTAP`：**人工精标的 2D 物体点轨迹 $(x,y)$ + 遮挡可见性** | `RH20T` 测接触区多视角几何一致性；`RoboTAP` 测腕部运动与夹爪遮挡下的 **2D 持久点跟踪准确率** |
+| *纯第一视角手–物参照*：**[HOT3D](https://arxiv.org/abs/2411.19167)** / **[EgoDex](https://arxiv.org/abs/2505.11709)** | 头戴第一视角（Aria / Quest 3 / Vision Pro，**不含腕部相机**） | `HOT3D` 含动捕级手部 + 33 刚体 6D 真值；`EgoDex`（829 小时）含 68 关节 3D 骨骼真值 | 补充评测头部第一视角手–物交互精度或预训练手部运动先验 |
+
+### 7.3 合成 / 仿真（Synthetic）数据集与平台明细
+
+| 仿真数据集 / 平台 | 本体与相机配置 | 原生直接提供的标注 | 导出“稠密跨视角 3D 点轨迹真值”的特点 |
+|---|---|---|---|
+| **[BEHAVIOR 2026 Challenge](https://behavior.stanford.edu/challenge/dataset.html)** (OmniGibson) | **移动双臂人形构型（R1）**：**1 路头部（720×720）+ 左/右 2 路腕部（480×480）RGB-D**（2 万条演示，平均 **5.9 分钟/条**） | RGB、量化深度、精确时变相机位姿、本体关节状态；原始 HDF5 支持完整物理状态重放 | **★ 人形/移动双臂长序列首选**：重放原始状态可导出刚体、多关节家具乃至布料粒子的精确 3D 轨迹与分割，完美测试**躯干移动 + 双腕大幅度进出视野**的长期漂移 |
+| **[RoboTwin 2.0](https://arxiv.org/abs/2506.18088)** (SAPIEN, 2025) | **5 种双臂机器人形态**（50 类双臂协同任务）：**头部/全局视角 + 左/右双腕视角** | 毫米级无损深度、相机内外参、**逐像素 Actor/连杆分割 Mask**、`qpos`、场景点云 | **★ 双臂交接与互遮挡首选**：极易导出被操作物体在 `左腕 → 头部 → 右腕` 交接全过程的表面点 3D 真值与各视角独立遮挡可见性（Visibility Flag） |
+| **[RLBench](https://github.com/stepjam/RLBench) / Colosseum** | 单臂 Franka（100+ 精细任务）：**Front + Overhead + 左右肩部 + Wrist** 共 5 路同步相机 | 开箱即得全部视角的 RGB、浮点精确 Depth、**逐像素实例分割 Mask**、精确相机矩阵、全部物体/关节 6D 位姿 | **上手最快、脚本生态最成熟**：数据结构极干净，适合快速构建涵盖插拔、开抽屉等任务的“外部 + 腕部”跨尺度 4D 诊断集 |
+| **[ManiSkill 3](https://github.com/haosulab/ManiSkill)** & **[CALVIN](https://github.com/mees/calvin)** | 单臂/双臂/人形扩展：`base/static_camera` + `hand/gripper_camera` | 完整 `env_states` 极速重放、RGB-D、分割 Mask、所有积木/抽屉/滑门精确状态 | **最适合做受控消融实验**：可自由调整腕部 FoV、特写轨迹，并**人为给 FK 外参注入厘米级误差或帧间时延**，定量检验抗外参噪声能力 |
+| **[RoboCasa](https://robocasa.ai/) / [LIBERO](https://libero-project.github.io/)** (MuJoCo) | 单臂/移动单臂：`agentview`（第三人称）+ `robot0_eye_in_hand`（腕部） | RGB-D、分割、MuJoCo `sim.data` 全量刚体与铰接件状态（丰富厨房铰接资产） | 与主流具身策略基准完全对齐，便于后续直接接入策略网络验证下游任务成功率增益 |
+
+### 7.4 推荐的数据集组合方案（训练 + 评测设计）
+
+- **精确 4D 真值评测与受控消融**：基于 **`RoboTwin 2.0`（双臂遮挡与交接）+ `BEHAVIOR 2026`（移动头部 + 双腕分钟级长序列）**（快速原型期可用 `RLBench` / `ManiSkill 3`）导出包含**动态被操作物体表面点精确 3D 轨迹 + 各相机可见性**的跨视角评测集，并同时设置 `Clean FK` 与 `Noisy FK（注入 1–3 cm / 2–5° 时变误差）` 两组协议，直接补齐 `TAPVid-MV (DROID50)` 缺动态物体真值的空白。
+- **真实世界定量验证**：用 **`HRDexDB`** 评测真实接触遮挡下的刚体表面 3D 轨迹精度；用 **`TAPVid-MV (DROID50)`** + **`RoboTAP`**（配合 `RH20T` 多视角深度）评测真实野外观测下的背景/连杆三维对齐与 2D 跨遮挡轨迹保持。
+- **大规模真实域训练 / 自监督适配**：使用 **`DROID`（配 `PointWorld-DROID`）** 及 **`AgiBot World` / `Galaxea`** 的 Head + 双 Wrist 视频与关节流。
+
+---
+
+## 八、当前核心技术瓶颈与潜在切入点（2026 视角）
 
 综合现有文献，在机器人（尤其是双臂、灵巧手与人形机器人）场景下做 4D 重建与点跟踪，单纯“把通用视觉模型搬到机器人视频上跑”已难以构成高区分度贡献，真正尚未解决的硬骨头集中在以下四点：
 
 1. **接触与包络遮挡下的“点身份粘连与跳变”**
   - **现象**：当夹爪闭合或五指抓握物体时，被操作区域恰恰被手指严密遮挡；通用 2D/3D 点跟踪器极易把原本属于物体表面的查询点“吸附”到机械手表面跟随手指离开，或在松手重现后丢失点身份。
-  - **机会**：利用机器人**已知正向运动学（FK）实时渲染机械臂/灵巧手在图像或三维空间中的精确占用掩码（ Kinematic Mask ）**，显式区分“本体表面点”与“环境/物体表面点”，并结合物体局部几何刚性或触觉接触约束维护被遮挡期间的物质点状态。
+  - **机会**：利用机器人**已知正向运动学（FK）实时渲染机械臂/灵巧手在图像或三维空间中的精确占用掩码（Kinematic Mask）**，显式区分“本体表面点”与“环境/物体表面点”，并引导模型从无遮挡的互补腕部视角拉取阴影锥内的真实观测。
 
 2. **移动基座 / 人形头部晃动下的“相机误差—物体运动”相互补偿**
   - **现象**：在人形机器人行走操作或腕部相机快速逼近物体时，背景纹理往往模糊或占比极小（桌面/物体占满近景）。此时纯视觉单目 4D 模型（如 St4RTrack、V-DPM 等滑窗方案）容易将厘米级的相机外参/尺度估计误差吸收为物体的虚假三维位移，直接破坏下游抓取点定位。
